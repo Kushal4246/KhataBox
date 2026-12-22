@@ -28,6 +28,14 @@ data class MonthEndInfo(
     val bankAmount: Double
 )
 
+/** Result of typing a PIN on the lock screen. */
+sealed class UnlockResult {
+    object Success : UnlockResult()
+    data class Wrong(val attemptsLeft: Int) : UnlockResult()
+    data class LockedOut(val until: Long) : UnlockResult()
+    object Erased : UnlockResult()
+}
+
 class WalletManager(
     private val storage: WalletStorage,
     private val db: TransactionDbHelper
@@ -60,6 +68,12 @@ class WalletManager(
         private set
     var monthEnd by mutableStateOf<MonthEndInfo?>(null)
         private set
+    var failedAttempts by mutableStateOf(storage.failedAttempts)
+        private set
+    var lockedUntil by mutableStateOf(storage.lockedUntil)
+        private set
+    var wrongPinAction by mutableStateOf(storage.wrongPinAction)
+        private set
 
     /** Set to true right before opening a system file picker so the app does not lock itself. */
     var skipNextLock: Boolean = false
@@ -67,6 +81,7 @@ class WalletManager(
     val allowanceToday: Double get() = BudgetAdvisor.todayAllowance(wallet, spentToday)
     val safeSpendLeft: Double get() = BudgetAdvisor.safeSpendLeft(wallet, spentToday)
     val daysLeft: Int get() = BudgetAdvisor.remainingDaysInMonth()
+    val attemptsLeft: Int get() = MAX_ATTEMPTS - failedAttempts
 
     // ------------------------------------------------------------------
     // Refresh / internal helpers
@@ -95,6 +110,9 @@ class WalletManager(
         hasPin = storage.pinHash != null
         fingerprintEnabled = storage.fingerprint
         monthPromptEnabled = storage.monthPrompt
+        failedAttempts = storage.failedAttempts
+        lockedUntil = storage.lockedUntil
+        wrongPinAction = storage.wrongPinAction
         isLocked = false
         monthEnd = null
         reload()
@@ -410,9 +428,17 @@ class WalletManager(
     // App lock
     // ------------------------------------------------------------------
 
+    private fun clearPinCounters() {
+        failedAttempts = 0
+        lockedUntil = 0L
+        storage.failedAttempts = 0
+        storage.lockedUntil = 0L
+    }
+
     fun savePin(pin: String) {
         storage.pinHash = hashPin(pin)
         hasPin = true
+        clearPinCounters()
     }
 
     fun removePin() {
@@ -421,17 +447,44 @@ class WalletManager(
         hasPin = false
         fingerprintEnabled = false
         isLocked = false
+        clearPinCounters()
     }
 
-    fun unlock(pin: String): Boolean {
-        if (hashPin(pin) == storage.pinHash) {
-            isLocked = false
-            return true
+    /** Checks a PIN typed on the lock screen and tracks wrong attempts. */
+    fun attemptUnlock(pin: String): UnlockResult {
+        val now = System.currentTimeMillis()
+        if (lockedUntil != 0L && lockedUntil <= now) {
+            lockedUntil = 0L
+            storage.lockedUntil = 0L
         }
-        return false
+        if (lockedUntil > now) return UnlockResult.LockedOut(lockedUntil)
+
+        if (hashPin(pin) == storage.pinHash) {
+            clearPinCounters()
+            isLocked = false
+            return UnlockResult.Success
+        }
+
+        failedAttempts += 1
+        storage.failedAttempts = failedAttempts
+        if (failedAttempts >= MAX_ATTEMPTS) {
+            if (wrongPinAction == ACTION_ERASE) {
+                resetAll()
+                return UnlockResult.Erased
+            }
+            val until = now + LOCKOUT_MS
+            failedAttempts = 0
+            storage.failedAttempts = 0
+            lockedUntil = until
+            storage.lockedUntil = until
+            return UnlockResult.LockedOut(until)
+        }
+        return UnlockResult.Wrong(MAX_ATTEMPTS - failedAttempts)
     }
 
+    /** Fingerprint proves it is the owner, so it also clears the wrong-PIN counters. */
     fun unlockWithBiometric() {
+        clearPinCounters()
         isLocked = false
     }
 
@@ -442,6 +495,11 @@ class WalletManager(
     fun updateFingerprint(enabled: Boolean) {
         fingerprintEnabled = enabled
         storage.fingerprint = enabled
+    }
+
+    fun updateWrongPinAction(action: Int) {
+        wrongPinAction = action
+        storage.wrongPinAction = action
     }
 
     // ------------------------------------------------------------------
@@ -462,5 +520,12 @@ class WalletManager(
         db.clearAll()
         storage.clearAll()
         reloadAll()
+    }
+
+    companion object {
+        const val MAX_ATTEMPTS = 5
+        const val LOCKOUT_MS = 3L * 60L * 60L * 1000L
+        const val ACTION_LOCK = 0
+        const val ACTION_ERASE = 1
     }
 }

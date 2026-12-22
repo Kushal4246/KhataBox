@@ -50,6 +50,27 @@ class WalletStorage(context: Context) {
             editor.apply()
         }
 
+    /** How many wrong PINs in a row so far. */
+    var failedAttempts: Int
+        get() = prefs.getInt(KEY_FAILED, 0)
+        set(value) {
+            prefs.edit().putInt(KEY_FAILED, value).apply()
+        }
+
+    /** Time (in milliseconds) until which PIN entry is blocked. 0 means not blocked. */
+    var lockedUntil: Long
+        get() = prefs.getLong(KEY_LOCKED_UNTIL, 0L)
+        set(value) {
+            prefs.edit().putLong(KEY_LOCKED_UNTIL, value).apply()
+        }
+
+    /** What happens after too many wrong PINs: 0 = lock for a few hours, 1 = erase all data. */
+    var wrongPinAction: Int
+        get() = prefs.getInt(KEY_WRONG_ACTION, 0)
+        set(value) {
+            prefs.edit().putInt(KEY_WRONG_ACTION, value).apply()
+        }
+
     fun loadWallet(): Wallet = Wallet(
         upi = readDouble(KEY_UPI),
         cash = readDouble(KEY_CASH),
@@ -112,6 +133,7 @@ class WalletStorage(context: Context) {
                     .put("amount", it.amount)
                     .put("mode", it.mode.name)
                     .put("category", it.category)
+                    .put("income", it.isIncome)
             )
         }
         return arr.toString()
@@ -126,7 +148,8 @@ class WalletStorage(context: Context) {
                     label = o.getString("label"),
                     amount = o.getDouble("amount"),
                     mode = PaymentMode.valueOf(o.getString("mode")),
-                    category = o.optString("category", "Other")
+                    category = o.optString("category", "Other"),
+                    isIncome = o.optBoolean("income", false)
                 )
             }
         } catch (e: Exception) {
@@ -152,6 +175,9 @@ class WalletStorage(context: Context) {
         const val KEY_FINGERPRINT = "fingerprint"
         const val KEY_LAST_MONTH = "last_month"
         const val KEY_PIN = "pin_hash"
+        const val KEY_FAILED = "failed_attempts"
+        const val KEY_LOCKED_UNTIL = "locked_until"
+        const val KEY_WRONG_ACTION = "wrong_pin_action"
         const val KEY_CATEGORIES = "categories"
         const val KEY_QUICK = "quick_adds"
         const val KEY_UPI = "wallet_upi"

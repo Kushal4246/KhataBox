@@ -74,7 +74,7 @@ fun LabelField(
 fun PinField(label: String, value: String, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
-        onValueChange = { onChange(it.filter { ch -> ch.isDigit() }.take(6)) },
+        onValueChange = { onChange(it.filter { ch -> ch.isDigit() }.take(4)) },
         label = { Text(label) },
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
@@ -215,6 +215,35 @@ fun AddExpenseDialog(
 }
 
 @Composable
+fun AddMoneyDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (Double, String, PaymentMode) -> Unit
+) {
+    val c = Bento.colors
+    var amountText by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var mode by remember { mutableStateOf(PaymentMode.UPI) }
+    val amount = amountText.toDoubleOrNull() ?: 0.0
+
+    KDialog(
+        title = "Add Money",
+        onDismiss = onDismiss,
+        confirmButton = {
+            TextButton(
+                enabled = amount > 0,
+                onClick = { onConfirm(amount, note, mode) }
+            ) { Text("Add", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    ) {
+        MoneyField("Amount (\u20B9)", amountText) { amountText = it }
+        LabelField("Note (e.g. Pocket money)", note) { note = it }
+        Text("Add to", color = c.subText, fontSize = 12.sp)
+        WalletChips(mode) { mode = it }
+    }
+}
+
+@Composable
 fun ExchangeDialog(
     wallet: Wallet,
     onDismiss: () -> Unit,
@@ -284,6 +313,7 @@ fun QuickAddDialog(
     onConfirm: (QuickAdd) -> Unit
 ) {
     val c = Bento.colors
+    var isIncome by remember { mutableStateOf(false) }
     var label by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf(PaymentMode.CASH) }
@@ -296,16 +326,41 @@ fun QuickAddDialog(
         confirmButton = {
             TextButton(
                 enabled = label.isNotBlank() && amount > 0,
-                onClick = { onConfirm(QuickAdd(label.trim(), amount, mode, category)) }
+                onClick = {
+                    onConfirm(
+                        QuickAdd(
+                            label = label.trim(),
+                            amount = amount,
+                            mode = mode,
+                            category = if (isIncome) "Income" else category,
+                            isIncome = isIncome
+                        )
+                    )
+                }
             ) { Text("Add", fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     ) {
-        LabelField("Label (e.g. Chai)", label) { label = it.take(14) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChoiceChip("Expense", !isIncome, Modifier.weight(1f)) {
+                isIncome = false
+                if (mode == PaymentMode.SAVINGS) mode = PaymentMode.CASH
+            }
+            ChoiceChip("Money in", isIncome, Modifier.weight(1f)) { isIncome = true }
+        }
+        LabelField(
+            if (isIncome) "Label (e.g. Pocket money)" else "Label (e.g. Chai)",
+            label
+        ) { label = it.take(14) }
         MoneyField("Amount (\u20B9)", amountText) { amountText = it }
-        ExpenseModeChips(mode) { mode = it }
-        Text("Category", color = c.subText, fontSize = 12.sp)
-        CategoryChips(categories, category) { category = it }
+        if (isIncome) {
+            Text("Add to", color = c.subText, fontSize = 12.sp)
+            WalletChips(mode) { mode = it }
+        } else {
+            ExpenseModeChips(mode) { mode = it }
+            Text("Category", color = c.subText, fontSize = 12.sp)
+            CategoryChips(categories, category) { category = it }
+        }
     }
 }
 
@@ -389,7 +444,7 @@ fun PinSetupDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     val c = Bento.colors
     var pin by remember { mutableStateOf("") }
     var again by remember { mutableStateOf("") }
-    val valid = pin.length in 4..6 && pin == again
+    val valid = pin.length == 4 && pin == again
 
     KDialog(
         title = "Set PIN",
@@ -401,13 +456,13 @@ fun PinSetupDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     ) {
-        PinField("New PIN (4 to 6 digits)", pin) { pin = it }
+        PinField("New PIN (4 digits)", pin) { pin = it }
         PinField("Repeat PIN", again) { again = it }
         if (again.isNotEmpty() && pin != again) {
             Text("PINs do not match", color = c.danger, fontSize = 12.sp)
         }
         Text(
-            "If you forget your PIN, the only way back in is to erase all app data, so keep a backup file.",
+            "After 5 wrong PINs the app locks for a few hours or erases all data, depending on your choice in Settings. If you forget your PIN, the only way back in is to erase all app data, so keep a backup file.",
             color = c.subText,
             fontSize = 12.sp
         )

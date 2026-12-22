@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -29,7 +30,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -120,6 +120,7 @@ fun SettingsScreen(manager: WalletManager, modifier: Modifier = Modifier) {
     var showPinDialog by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
+    var confirmEraseMode by remember { mutableStateOf(false) }
     var newCategory by remember { mutableStateOf("") }
 
     val backupLauncher = rememberLauncherForActivityResult(
@@ -172,20 +173,25 @@ fun SettingsScreen(manager: WalletManager, modifier: Modifier = Modifier) {
         // Quick add shortcuts
         BentoCard(Modifier.fillMaxWidth()) {
             SectionTitle("Quick-add shortcuts")
-            Text("One-tap buttons shown on the Home tab.", color = c.subText, fontSize = 12.sp)
+            Text(
+                "One-tap buttons on the Home tab, for expenses or money coming in.",
+                color = c.subText,
+                fontSize = 12.sp
+            )
             Spacer(Modifier.height(8.dp))
             if (manager.quickAdds.isEmpty()) {
                 Text("No shortcuts yet.", color = c.subText, fontSize = 14.sp)
             }
             manager.quickAdds.forEachIndexed { index, q ->
+                val detail = if (q.isIncome) {
+                    "+${formatRupees(q.amount)} \u2022 ${q.mode.label} \u2022 Money in"
+                } else {
+                    "${formatRupees(q.amount)} \u2022 ${q.mode.label} \u2022 ${q.category}"
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(q.label, color = c.text, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "${formatRupees(q.amount)} \u2022 ${q.mode.label} \u2022 ${q.category}",
-                            color = c.subText,
-                            fontSize = 12.sp
-                        )
+                        Text(detail, color = c.subText, fontSize = 12.sp)
                     }
                     TextButton(onClick = { manager.removeQuickAdd(index) }) {
                         Text("Remove", color = c.danger)
@@ -240,7 +246,11 @@ fun SettingsScreen(manager: WalletManager, modifier: Modifier = Modifier) {
             SectionTitle("App lock")
             Spacer(Modifier.height(8.dp))
             if (!manager.hasPin) {
-                Text("Protect your data with a PIN. The app locks when you leave it.", color = c.subText, fontSize = 13.sp)
+                Text(
+                    "Protect your data with a 4-digit PIN. The app locks when you leave it.",
+                    color = c.subText,
+                    fontSize = 13.sp
+                )
                 Spacer(Modifier.height(10.dp))
                 LimeButton("Set PIN lock") { showPinDialog = true }
             } else {
@@ -251,7 +261,31 @@ fun SettingsScreen(manager: WalletManager, modifier: Modifier = Modifier) {
                         Text("Remove PIN", color = c.danger)
                     }
                 }
+                Spacer(Modifier.height(6.dp))
+                Text("After 5 wrong PINs in a row:", color = c.text, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChoiceChip(
+                        "Lock for 3 hours",
+                        manager.wrongPinAction == WalletManager.ACTION_LOCK,
+                        Modifier.weight(1f)
+                    ) { manager.updateWrongPinAction(WalletManager.ACTION_LOCK) }
+                    ChoiceChip(
+                        "Erase all data",
+                        manager.wrongPinAction == WalletManager.ACTION_ERASE,
+                        Modifier.weight(1f)
+                    ) {
+                        if (manager.wrongPinAction != WalletManager.ACTION_ERASE) confirmEraseMode = true
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "The lock screen shows how many attempts are left and warns you before the last one.",
+                    color = c.subText,
+                    fontSize = 12.sp
+                )
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    Spacer(Modifier.height(10.dp))
                     SwitchRow(
                         "Unlock with fingerprint",
                         "Uses your phone's enrolled fingerprint. PIN always works as a fallback.",
@@ -300,6 +334,19 @@ fun SettingsScreen(manager: WalletManager, modifier: Modifier = Modifier) {
                 showPinDialog = false
                 Toast.makeText(context, "PIN saved", Toast.LENGTH_SHORT).show()
             }
+        )
+    }
+
+    if (confirmEraseMode) {
+        ConfirmDialog(
+            title = "Erase data after 5 wrong PINs?",
+            message = "If a wrong PIN is entered 5 times in a row, ALL your KhataBox data will be permanently deleted from this phone. Keep a backup file.",
+            confirmLabel = "Turn on erase",
+            onConfirm = {
+                manager.updateWrongPinAction(WalletManager.ACTION_ERASE)
+                confirmEraseMode = false
+            },
+            onDismiss = { confirmEraseMode = false }
         )
     }
 
